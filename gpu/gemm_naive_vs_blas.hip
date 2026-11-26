@@ -4,8 +4,10 @@
 // Why nobody hand-writes GEMM: the textbook matrix-multiply kernel against
 // one call to the vendor BLAS library (hipBLAS, which forwards to rocBLAS
 // on AMD and to cuBLAS on Nvidia), on square FP32 matrices from 256 to
-// 4096. For each size it prints the time, the achieved GFLOPS and the
-// largest difference between the two results.
+// 4096. For each size it prints the time, the achieved GFLOPS, the largest
+// difference between the two results, and each result's largest error
+// against a double-precision CPU reference (all elements up to n = 512,
+// 4096 sampled elements above).
 //
 // Compile:  hipcc -O2 -o main gemm_naive_vs_blas.hip -lhipblas
 // Nvidia:   hipcc also targets Nvidia (HIP_PLATFORM=nvidia), or swap the hip
@@ -64,8 +66,9 @@ int main() {
   HIP_CHECK(hipEventCreate(&start));
   HIP_CHECK(hipEventCreate(&stop));
 
-  std::printf("%6s %12s %10s %12s %10s %9s %12s\n", "n", "naive ms",
-              "GFLOPS", "hipBLAS ms", "GFLOPS", "speedup", "max |diff|");
+  std::printf("%6s %12s %10s %12s %10s %9s %12s %12s %12s\n", "n",
+              "naive ms", "GFLOPS", "hipBLAS ms", "GFLOPS", "speedup",
+              "naive-blas", "naive-cpu", "blas-cpu");
 
   for (int n = 256; n <= 4096; n *= 2) {
     size_t elems = (size_t)n * n, bytes = elems * sizeof(float);
@@ -121,9 +124,24 @@ int main() {
     for (size_t i = 0; i < elems; ++i)
       maxDiff = std::fmax(maxDiff, std::fabs((double)hN[i] - hBl[i]));
 
-    std::printf("%6d %12.3f %10.1f %12.3f %10.1f %8.1fx %12.2e\n", n, naiveMs,
-                flops / (naiveMs * 1e6), blasMs, flops / (blasMs * 1e6),
-                naiveMs / blasMs, maxDiff);
+    // Right answer? Compare both against a double-precision CPU reference.
+    // A full CPU GEMM at n = 4096 takes minutes, so check every element up
+    // to n = 512 and an evenly spaced sample of 4096 elements above that.
+    const size_t step = n <= 512 ? 1 : elems / 4096;
+    double maxErrN = 0.0, maxErrB = 0.0;
+    for (size_t i = 0; i < elems; i += step) {
+      size_t row = i / n, col = i % n;
+      double ref = 0.0;
+      for (int k = 0; k < n; ++k)
+        ref += (double)hA[row * n + k] * (double)hB[(size_t)k * n + col];
+      maxErrN = std::fmax(maxErrN, std::fabs(hN[i] - ref));
+      maxErrB = std::fmax(maxErrB, std::fabs(hBl[i] - ref));
+    }
+
+    std::printf("%6d %12.3f %10.1f %12.3f %10.1f %8.1fx %12.2e %12.2e %12.2e\n",
+                n, naiveMs, flops / (naiveMs * 1e6), blasMs,
+                flops / (blasMs * 1e6), naiveMs / blasMs, maxDiff, maxErrN,
+                maxErrB);
 
     HIP_CHECK(hipFree(A));
     HIP_CHECK(hipFree(B));
