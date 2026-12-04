@@ -8,6 +8,8 @@
 //   1. scale one field (charge)            : 1 of 8 floats read and written
 //   2. move: x += vx*dt, for x, y, z       : 6 of 8 floats read, 3 written
 //   3. reduce all 8 fields to one number   : 8 of 8 floats read
+//   4. where the AoS time goes: read one field only, write one field only,
+//      and a plain copy of the whole struct array for comparison
 // For AoS there is also a version that loads each 32-byte particle as two
 // float4 (16-byte) loads. The program prints the time and the "useful"
 // bandwidth: bytes the kernel needs, divided by time.
@@ -87,6 +89,20 @@ __global__ void all_soa(SoA s, float* out, int n) {
   out[i] = s.x[i] + s.y[i] + s.z[i] + s.vx[i] + s.vy[i] + s.vz[i] + s.mass[i] + s.charge[i];
 }
 
+// ---- 4. where the AoS time goes ----
+__global__ void read_one_aos(const Particle* p, float* out, int n) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) out[i] = p[i].charge;              // read one field, write a separate array
+}
+__global__ void write_one_aos(Particle* p, int n) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) p[i].charge = 1.0f;                // write one field, read nothing
+}
+__global__ void copy_aos(const Particle* p, Particle* q, int n) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) q[i] = p[i];                       // read and write every byte
+}
+
 template <typename F>
 static float median_ms(F launch) {
   hipEvent_t a, b;
@@ -142,6 +158,14 @@ int main() {
   std::printf("3. read all 8 fields (needs 8 fields read, 1 written)\n");
   row("AoS", 9 * F, median_ms([&] { all_aos<<<blocks, threads>>>(aos, out, n); }));
   row("SoA", 9 * F, median_ms([&] { all_soa<<<blocks, threads>>>(soa, out, n); }));
+
+  std::printf("4. where the AoS time goes\n");
+  row("AoS read charge only", 2 * F, median_ms([&] { read_one_aos<<<blocks, threads>>>(aos, out, n); }));
+  row("AoS write charge only", F, median_ms([&] { write_one_aos<<<blocks, threads>>>(aos, n); }));
+  Particle* aos2;
+  HIP_CHECK(hipMalloc(&aos2, n * sizeof(Particle)));
+  row("AoS copy whole struct", 16 * F, median_ms([&] { copy_aos<<<blocks, threads>>>(aos, aos2, n); }));
+  HIP_CHECK(hipFree(aos2));
 
   HIP_CHECK(hipFree(aos));
   for (float** p : f) HIP_CHECK(hipFree(*p));

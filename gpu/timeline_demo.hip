@@ -18,7 +18,8 @@
 // AMD:      rocprofv3 --kernel-trace --memory-copy-trace --marker-trace --stats -- ./main
 //
 // Compile:  hipcc -O2 -o main timeline_demo.hip -lroctx64
-// Nvidia:   swap the hip prefix for cuda and build with nvcc ... -lnvToolsExt
+// Nvidia:   swap the hip prefix for cuda and build with nvcc (NVTX v3 is header-only,
+//           so there is no NVTX library to link)
 
 #include <hip/hip_runtime.h>
 
@@ -34,7 +35,7 @@
 #define RANGE_PUSH(name) roctxRangePush(name)
 #define RANGE_POP() roctxRangePop()
 #else
-#include <nvToolsExt.h>
+#include <nvtx3/nvToolsExt.h>
 #define RANGE_PUSH(name) nvtxRangePushA(name)
 #define RANGE_POP() nvtxRangePop()
 #endif
