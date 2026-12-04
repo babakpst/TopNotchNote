@@ -1,0 +1,9 @@
+# Attention & FlashAttention samples
+
+Code for the series at https://topnotchnote.com/attention/attention, one numbered folder per page.
+
+| Folder | Page | Needs |
+|---|---|---|
+| `01_qkv_shapes/` | [Attention as Three Matrices: Q, K, V and Every Shape](https://topnotchnote.com/attention/qkv_shapes) | Python, PyTorch (CPU, CUDA or ROCm build) |
+
+Every page uses the same running example: batch 8, 16 heads, sequence 4096, head size 64.
