@@ -1,5 +1,5 @@
-// cublaslt_gemm_walkthrough.cu
-// Companion example for: topnotchnote.com/gpu/cublaslt_gemm_walkthrough.html
+// blaslt_gemm_cpp.cu
+// Companion example for: topnotchnote.com/gpu/blaslt_gemm_cpp.html
 //
 // One FP32 GEMM, D = alpha * op(A) * op(B) + beta * C, done with cuBLASLt from
 // start to finish: handle, matmul descriptor, four matrix layouts, preference
@@ -11,9 +11,9 @@
 //   2. TN, column-major      (A is stored k x m and transposed by the library)
 //   3. NN, row-major         (CUBLASLT_MATRIX_LAYOUT_ORDER = CUBLASLT_ORDER_ROW)
 //
-// The hipBLASLt port of this file is cublaslt_gemm_walkthrough_hip.cpp.
+// The hipBLASLt port of this file is blaslt_gemm_cpp_hip.cpp.
 //
-// Compile:  nvcc -O2 -o main cublaslt_gemm_walkthrough.cu -lcublasLt
+// Compile:  nvcc -O2 -o main blaslt_gemm_cpp.cu -lcublasLt
 // Run:      ./main
 
 #include <cublasLt.h>

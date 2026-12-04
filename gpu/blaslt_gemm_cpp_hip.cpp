@@ -1,7 +1,7 @@
-// cublaslt_gemm_walkthrough_hip.cpp
-// Companion example for: topnotchnote.com/gpu/cublaslt_gemm_walkthrough.html
+// blaslt_gemm_cpp_hip.cpp
+// Companion example for: topnotchnote.com/gpu/blaslt_gemm_cpp.html
 //
-// hipBLASLt port of cublaslt_gemm_walkthrough.cu: one FP32 GEMM,
+// hipBLASLt port of blaslt_gemm_cpp.cu: one FP32 GEMM,
 // D = alpha * op(A) * op(B) + beta * C, in three cases (NN column-major,
 // TN column-major, NN row-major), each checked against a CPU loop.
 //
@@ -13,7 +13,7 @@
 // NOT RUN for the page: the site's only GPU is an Nvidia card, and hipBLASLt
 // runs on AMD GPUs only.
 //
-// Compile (ROCm):  hipcc -O2 -o main cublaslt_gemm_walkthrough_hip.cpp -lhipblaslt
+// Compile (ROCm):  hipcc -O2 -o main blaslt_gemm_cpp_hip.cpp -lhipblaslt
 // Run:             ./main
 
 #include <hip/hip_runtime.h>
