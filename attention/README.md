@@ -6,5 +6,6 @@ Code for the series at https://topnotchnote.com/attention/attention, one numbere
 |---|---|---|
 | `01_qkv_shapes/` | [Attention as Three Matrices: Q, K, V and Every Shape](https://topnotchnote.com/attention/qkv_shapes) | Python, PyTorch (CPU, CUDA or ROCm build) |
 | `02_self_attention/` | [Self-Attention from Scratch: Loops, NumPy and PyTorch](https://topnotchnote.com/attention/self_attention) | Python, NumPy, PyTorch (CPU, CUDA or ROCm build) |
+| `03_multi_head/` | [Multi-Head Attention: What the Heads Actually Do](https://topnotchnote.com/attention/multi_head) | Python, PyTorch, `transformers` (GPT-2 medium; CPU, CUDA or ROCm) |
 
 Every page uses the same running example: batch 8, 16 heads, sequence 4096, head size 64.
