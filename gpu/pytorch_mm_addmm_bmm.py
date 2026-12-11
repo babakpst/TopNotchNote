@@ -13,8 +13,8 @@ Parts
   1. check   : mm, addmm, bmm, baddbmm against their definitions
   2. route   : which ATen op and which GPU kernel each call produces,
                under the default library and under cuBLASLt
-  3. bias    : x @ W.T + b as mm-then-add versus one addmm
-  4. batch   : 32 heads of Q @ K^T as a bmm versus a Python loop of mm
+  3. bias    : x W^T + b as mm-then-add versus one addmm
+  4. batch   : 32 heads of Q K^T as a bmm versus a Python loop of mm
   5. who     : which library API each call reaches, read from the cuBLAS and
                cuBLASLt logs (Nvidia only; one child process per case)
 
@@ -42,9 +42,9 @@ def part_check():
     Bm = torch.randn(K, N, device=dev)
     C = torch.randn(M, N, device=dev)
     bias = torch.randn(N, device=dev)          # 1-D, broadcast over rows
-    ref = (A.double() @ Bm.double()).float()
+    ref = torch.matmul(A.double(), Bm.double()).float()
 
-    print("mm(A,B)                 == A@B         :", close(torch.mm(A, Bm), ref))
+    print("mm(A,B)                 == AB          :", close(torch.mm(A, Bm), ref))
     out = torch.addmm(C, A, Bm, beta=0.5, alpha=2.0)
     print("addmm(C,A,B,b=.5,a=2)   == .5C + 2AB   :", close(out, 0.5 * C + 2.0 * ref))
     print("addmm(bias,A,B)         == AB + bias   :", close(torch.addmm(bias, A, Bm), ref + bias))
@@ -52,8 +52,8 @@ def part_check():
     X = torch.randn(B, M, K, device=dev)
     Y = torch.randn(B, K, N, device=dev)
     Z = torch.randn(B, M, N, device=dev)
-    loop = torch.stack([X[i] @ Y[i] for i in range(B)])
-    print("bmm(X,Y)[i]             == X[i]@Y[i]   :", close(torch.bmm(X, Y), loop))
+    loop = torch.stack([torch.mm(X[i], Y[i]) for i in range(B)])
+    print("bmm(X,Y)[i]             == X[i]Y[i]    :", close(torch.bmm(X, Y), loop))
     print("baddbmm(Z,X,Y)          == Z + bmm     :", close(torch.baddbmm(Z, X, Y), Z + loop))
 
     for name, fn in [("mm with a 3-D input", lambda: torch.mm(X, Y)),
@@ -64,7 +64,7 @@ def part_check():
         except RuntimeError as e:
             print(f"{name:24s}: RuntimeError: {str(e).splitlines()[0]}")
     print("mm broadcasts?          : no; matmul does:",
-          tuple(torch.matmul(X, Bm).shape), "from", tuple(X.shape), "@", tuple(Bm.shape))
+          tuple(torch.matmul(X, Bm).shape), "from", tuple(X.shape), "times", tuple(Bm.shape))
 
 
 # ------------------------------------------------------------------ 2. routing
@@ -94,14 +94,14 @@ def part_route():
     q = torch.randn(H, S, D, device=dev)
     k = torch.randn(H, S, D, device=dev)
     cases = [
-        ("x @ W.T", lambda: x @ W.t()),
-        ("x @ W.T + b", lambda: x @ W.t() + b),
+        ("matmul(x, W.T)", lambda: torch.matmul(x, W.t())),
+        ("matmul(x, W.T) + b", lambda: torch.matmul(x, W.t()) + b),
         ("addmm(b, x, W.T)", lambda: torch.addmm(b, x, W.t())),
         ("F.linear(x, W, b)  2-D x", lambda: F.linear(x, W, b)),
         ("F.linear(x3, W, b) 3-D x", lambda: F.linear(x3, W, b)),
         ("bmm(q, k^T)", lambda: torch.bmm(q, k.transpose(1, 2))),
-        ("q @ k^T  (3-D matmul)", lambda: q @ k.transpose(1, 2)),
-        ("x3 @ W.T (3-D @ 2-D)", lambda: x3 @ W.t()),
+        ("matmul(q, k^T)  3-D, 3-D", lambda: torch.matmul(q, k.transpose(1, 2))),
+        ("matmul(x3, W.T) 3-D, 2-D", lambda: torch.matmul(x3, W.t())),
     ]
     for lib in ("cublas", "cublaslt"):
         torch.backends.cuda.preferred_blas_library(lib)
@@ -137,7 +137,7 @@ def part_bias():
     b = torch.randn(OUT, device=dev)
     for T in (16, 512):
         x = torch.randn(T, IN, device=dev)
-        ref = x @ W.t() + b
+        ref = torch.matmul(x, W.t()) + b
         for lib in ("cublas", "cublaslt"):
             torch.backends.cuda.preferred_blas_library(lib)
             t_mm = timed(lambda: torch.mm(x, W.t()))
@@ -150,7 +150,7 @@ def part_bias():
 
 
 def part_batch():
-    print("\n== 4. batch: 32 heads of Q @ K^T (ms, median)")
+    print("\n== 4. batch: 32 heads of Q K^T (ms, median)")
     H, D = 32, 64
     for S in (128, 512):
         q = torch.randn(H, S, D, device=dev)
