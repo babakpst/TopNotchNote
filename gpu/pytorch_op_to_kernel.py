@@ -84,10 +84,10 @@ print(f"   output carries grad_fn = {type(out.grad_fn).__name__}")
 
 # ---- 4. asynchronous launch ----------------------------------------------
 m = torch.randn(2048, 2048, device=dev)
-m @ m
+torch.matmul(m, m)
 torch.cuda.synchronize()
 t0 = time.perf_counter()
-p = m @ m
+p = torch.matmul(m, m)
 t_return = (time.perf_counter() - t0) * 1e3
 torch.cuda.synchronize()
 t_done = (time.perf_counter() - t0) * 1e3

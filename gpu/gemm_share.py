@@ -52,10 +52,10 @@ class Layer(torch.nn.Module):
         q, k = self.rope(q, pos), self.rope(k, pos)
         rep = HEADS // KV_HEADS                      # grouped-query attention
         k, v = k.repeat_interleave(rep, 1), v.repeat_interleave(rep, 1)
-        scores = (q @ k.transpose(-1, -2)) / HD ** 0.5          # GEMM
+        scores = torch.matmul(q, k.transpose(-1, -2)) / HD ** 0.5  # GEMM
         mask = torch.ones(s, s, device=x.device, dtype=torch.bool).triu(1)
         p = scores.masked_fill(mask, float("-inf")).softmax(-1)
-        a = (p @ v).transpose(1, 2).reshape(b, s, D)            # GEMM
+        a = torch.matmul(p, v).transpose(1, 2).reshape(b, s, D)   # GEMM
         x = x + self.o(a)
         h = self.n2(x)
         return x + self.down(F.silu(self.gate(h)) * self.up(h))  # SwiGLU: 3 GEMMs

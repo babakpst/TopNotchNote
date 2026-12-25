@@ -36,8 +36,8 @@ def run(rank, world, X, A, B, Y_ref):
     A_shard = A[:, rank * cols:(rank + 1) * cols]   # column-parallel
     B_shard = B[rank * cols:(rank + 1) * cols, :]   # row-parallel
 
-    H_local = torch.nn.functional.gelu(X @ A_shard)  # no communication
-    Y_partial = H_local @ B_shard                     # partial sum of Y
+    H_local = torch.nn.functional.gelu(torch.matmul(X, A_shard))  # no communication
+    Y_partial = torch.matmul(H_local, B_shard)        # partial sum of Y
     dist.all_reduce(Y_partial, op=dist.ReduceOp.SUM)  # the one all-reduce
 
     if rank == 0:
@@ -57,7 +57,7 @@ if __name__ == "__main__":
     X = torch.randn(TOKENS, HIDDEN)
     A = torch.randn(HIDDEN, FFN) / HIDDEN ** 0.5
     B = torch.randn(FFN, HIDDEN) / FFN ** 0.5
-    Y_ref = torch.nn.functional.gelu(X @ A) @ B
+    Y_ref = torch.matmul(torch.nn.functional.gelu(torch.matmul(X, A)), B)
     mp.spawn(run, args=(world, X, A, B, Y_ref), nprocs=world, join=True)
 
     # The same arithmetic for Llama 3 70B (80 layers, hidden size 8192), in BF16.

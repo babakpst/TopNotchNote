@@ -56,19 +56,19 @@ def attention_loops(Q, K, V):
 def attention_numpy(Q, K, V):
     """NumPy, all queries at once: two matrix products and a row softmax."""
     d = Q.shape[-1]
-    S = Q @ K.T / np.sqrt(d)                # N x N
+    S = np.matmul(Q, K.T) / np.sqrt(d)      # N x N
     S = S - S.max(axis=-1, keepdims=True)
     P = np.exp(S)
     P = P / P.sum(axis=-1, keepdims=True)   # each row sums to 1
-    return P @ V                            # N x d
+    return np.matmul(P, V)                  # N x d
 
 
 def attention_torch(Q, K, V):
     """PyTorch, same three lines; runs on whatever device the tensors are on."""
     d = Q.shape[-1]
-    S = Q @ K.transpose(-2, -1) / math.sqrt(d)
+    S = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(d)
     P = torch.softmax(S, dim=-1)
-    return P @ V
+    return torch.matmul(P, V)
 
 
 # ---------------------------------------------------------------------------
@@ -84,10 +84,10 @@ def tiny_example():
     V = np.array([[10.0, 0.0],
                   [0.0, 10.0],
                   [5.0, 5.0]])
-    S = Q @ K.T / np.sqrt(2)
+    S = np.matmul(Q, K.T) / np.sqrt(2)
     P = np.exp(S - S.max(axis=-1, keepdims=True))
     P /= P.sum(axis=-1, keepdims=True)
-    O = P @ V
+    O = np.matmul(P, V)
     np.set_printoptions(precision=3, suppress=True)
     print("   Q = K =\n", Q, "\n   V =\n", V)
     print("   S = Q K^T / sqrt(2) =\n", S)
@@ -121,10 +121,10 @@ def properties():
 
     def self_attention(x):
         # "self": queries, keys and values all come from the same x
-        return attention_torch(x @ Wq, x @ Wk, x @ Wv)
+        return attention_torch(torch.matmul(x, Wq), torch.matmul(x, Wk), torch.matmul(x, Wv))
 
     O = self_attention(x)
-    V = x @ Wv
+    V = torch.matmul(x, Wv)
     inside = bool(((O >= V.min(dim=0).values - 1e-12) &
                    (O <= V.max(dim=0).values + 1e-12)).all())
     print(f"   every output value lies between the min and max of its V column: {inside}")
@@ -148,7 +148,7 @@ def scale_effect():
     d, N = 64, 4096
     q = torch.randn(256, d, generator=g, dtype=torch.float64)
     k = torch.randn(N, d, generator=g, dtype=torch.float64)
-    raw = q @ k.T
+    raw = torch.matmul(q, k.T)
     for name, S in (("no scale", raw), ("divided by sqrt(d)", raw / math.sqrt(d))):
         P = torch.softmax(S, dim=-1)
         top = P.max(dim=-1).values.mean().item()

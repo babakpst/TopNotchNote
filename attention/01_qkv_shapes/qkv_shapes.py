@@ -39,12 +39,12 @@ def attention_by_hand(x, Wq, Wk, Wv, Wo, H, verbose=True):
 
     p("x", x, "input: one row per token")
     # 1. three projections: each is one GEMM with M = B*N, N = D, K = D
-    Q = x @ Wq
-    K = x @ Wk
-    V = x @ Wv
-    p("Q = x @ Wq", Q)
-    p("K = x @ Wk", K)
-    p("V = x @ Wv", V)
+    Q = torch.matmul(x, Wq)
+    K = torch.matmul(x, Wk)
+    V = torch.matmul(x, Wv)
+    p("Q = x Wq", Q)
+    p("K = x Wk", K)
+    p("V = x Wv", V)
 
     # 2. split the model dimension into H heads of size d
     Qv = Q.view(B, N, H, d)
@@ -55,16 +55,16 @@ def attention_by_hand(x, Wq, Wk, Wv, Wo, H, verbose=True):
     Kh = K.view(B, N, H, d).transpose(1, 2)
     Vh = V.view(B, N, H, d).transpose(1, 2)
 
-    # 3. scores: a batched GEMM, B*H independent (N x d) @ (d x N) products
-    S = Qh @ Kh.transpose(-2, -1) / math.sqrt(d)
+    # 3. scores: a batched GEMM, B*H independent (N x d) times (d x N) products
+    S = torch.matmul(Qh, Kh.transpose(-2, -1)) / math.sqrt(d)
     p("S = Q K^T / sqrt(d)", S, "one N x N matrix per (batch, head)")
 
     # 4. softmax along the last axis: each row sums to 1, shape unchanged
     P = torch.softmax(S, dim=-1)
     p("P = softmax(S)", P, f"row sums ~ 1: {torch.allclose(P.sum(-1), torch.ones_like(P.sum(-1)), atol=1e-4)}")
 
-    # 5. weighted sum of values: another batched GEMM, (N x N) @ (N x d)
-    O = P @ Vh
+    # 5. weighted sum of values: another batched GEMM, (N x N) times (N x d)
+    O = torch.matmul(P, Vh)
     p("O = P V", O)
 
     # 6. merge the heads back and apply the output projection
@@ -73,8 +73,8 @@ def attention_by_hand(x, Wq, Wk, Wv, Wo, H, verbose=True):
     Om2 = Om.reshape(B, N, D)
     p("  .reshape(B,N,D)", Om2, f"same memory: {Om2.data_ptr() == Om.data_ptr()} (reshape copied)")
     Om = Om2
-    y = Om @ Wo
-    p("y = O @ Wo", y, "output: same shape as x")
+    y = torch.matmul(Om, Wo)
+    p("y = O Wo", y, "output: same shape as x")
     return y, Qh, Kh, Vh, O
 
 
@@ -83,7 +83,7 @@ def check(args, device, dtype):
     B, N, H, d = args.batch, args.seq, args.heads, args.head_dim
     D = H * d
     x = torch.randn(B, N, D, device=device, dtype=dtype)
-    # weights stored as D x D so that Q = x @ Wq (row-vector convention, as in the paper)
+    # weights stored as D x D so that Q = x Wq (row-vector convention, as in the paper)
     Wq, Wk, Wv, Wo = (torch.randn(D, D, device=device, dtype=dtype) / math.sqrt(D) for _ in range(4))
 
     print(f"\nShapes, B={B} N={N} H={H} d={d} D=H*d={D}, {dtype} on {device}:")
@@ -94,7 +94,7 @@ def check(args, device, dtype):
     print(f"\nmax |O - F.scaled_dot_product_attention|  = {(O - O_ref).abs().max().item():.2e}")
 
     # nn.MultiheadAttention stores Wq, Wk, Wv stacked as in_proj_weight and
-    # computes x @ W^T, so load the transposes.
+    # computes x W^T, so load the transposes.
     mha = nn.MultiheadAttention(D, H, bias=False, batch_first=True).to(device, dtype)
     with torch.no_grad():
         mha.in_proj_weight.copy_(torch.cat([Wq.T, Wk.T, Wv.T], dim=0))

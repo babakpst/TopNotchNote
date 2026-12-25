@@ -52,7 +52,7 @@ def copy_bandwidth(mb=256):
 def matmul_rate(n=4096):
     a = torch.randn(n, n, device="cuda")
     b = torch.randn(n, n, device="cuda")
-    ms = timed(lambda: a @ b, 10)
+    ms = timed(lambda: torch.matmul(a, b), 10)
     return 2 * n**3 / (ms / 1e3)                     # FLOP/s
 
 

@@ -63,7 +63,7 @@ def tiny_example():
     N, d = 5, 2
     Q = torch.randn(N, d)
     K = torch.randn(N, d)
-    S = Q @ K.T / math.sqrt(d)
+    S = torch.matmul(Q, K.T) / math.sqrt(d)
     show("scores S = Q K^T / sqrt(d)", S)
     Sm = S.masked_fill(~causal_mask(N), float("-inf"))
     show("masked scores (key j > query i set to -inf)", Sm)
@@ -78,11 +78,11 @@ def tiny_example():
 
     # Changing a later token must not change an earlier output.
     V = torch.randn(N, d)
-    O = P @ V
+    O = torch.matmul(P, V)
     K2, V2 = K.clone(), V.clone()
     K2[3:] += 5.0
     V2[3:] += 5.0
-    O2 = torch.softmax((Q @ K2.T / math.sqrt(d)).masked_fill(~causal_mask(N), float("-inf")), -1) @ V2
+    O2 = torch.matmul(torch.softmax((torch.matmul(Q, K2.T) / math.sqrt(d)).masked_fill(~causal_mask(N), float("-inf")), -1), V2)
     print(f"   change keys and values of tokens 3-4: rows 0-2 move by {(O2[:3]-O[:3]).abs().max():.1e},"
           f" rows 3-4 by {(O2[3:]-O[3:]).abs().max():.2f}")
     print()
@@ -324,10 +324,10 @@ def bench(fn, sync, reps=20):
 
 
 def plain(q, k, v, mask=None):
-    s = q @ k.transpose(-2, -1) / math.sqrt(q.shape[-1])
+    s = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(q.shape[-1])
     if mask is not None:
         s = s.masked_fill(~mask, float("-inf"))
-    return torch.softmax(s, -1) @ v
+    return torch.matmul(torch.softmax(s, -1), v)
 
 
 def cost(dev):

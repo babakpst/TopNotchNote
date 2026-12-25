@@ -58,7 +58,7 @@ def timed_steps(step, n_warm=3, n=10):
 def matmul_rate(n=4096):
     a = torch.randn(n, n, device="cuda")
     b = torch.randn(n, n, device="cuda")
-    s = timed_steps(lambda: a @ b, 2, 5)
+    s = timed_steps(lambda: torch.matmul(a, b), 2, 5)
     del a, b
     torch.cuda.empty_cache()
     return 2 * n**3 / s

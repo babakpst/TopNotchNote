@@ -37,7 +37,7 @@ for p in pads:
     with profile(activities=[ProfilerActivity.CUDA]) as prof:
         torch.mm(a, b, out=c); torch.cuda.synchronize()
     names = sorted({e.name for e in prof.events() if e.device_type.name == "CUDA"})
-    ref = a.contiguous() @ b.contiguous()
+    ref = torch.matmul(a.contiguous(), b.contiguous())
     assert torch.allclose(c, ref, rtol=1e-3, atol=1e-3)
     gf = 2 * n**3 / (ms * 1e-3) / 1e9
     print(f"{ld:>6} {p:>4} {(ld*4) % 16:>9} {ms:>8.3f} {gf:>8.1f}  {' + '.join(names)}")

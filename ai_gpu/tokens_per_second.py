@@ -180,7 +180,7 @@ def weight_read_rates():
         e = torch.tensor([], dtype=dt).element_size()
         W = torch.randn(1024, 4096, device="cuda", dtype=dt)
         x = torch.randn(1, 1024, device="cuda", dtype=dt)
-        ms = timed(lambda: x @ W, 50)
+        ms = timed(lambda: torch.matmul(x, W), 50)
         print(f"   {str(dt).split('.')[-1]:<8} {ms*1e3:7.0f} us   weights read at {W.numel()*e/ms/1e6:5.1f} GB/s")
 
 
