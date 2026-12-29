@@ -132,25 +132,21 @@ int main() {
   busyKernel<<<grid, block>>>(d_data, n, iters);  // warmup
   HIP_CHECK(hipDeviceSynchronize());
 
+  // All three stopwatches read the same launch, so they fit on one timeline.
   auto t0 = Clock::now();
-  busyKernel<<<grid, block>>>(d_data, n, iters);
-  double noSyncUs = microsSince(t0);
-  HIP_CHECK(hipDeviceSynchronize());
-
-  auto t1 = Clock::now();
-  busyKernel<<<grid, block>>>(d_data, n, iters);
-  HIP_CHECK(hipDeviceSynchronize());
-  double syncUs = microsSince(t1);
-
   HIP_CHECK(hipEventRecord(start));
   busyKernel<<<grid, block>>>(d_data, n, iters);
+  double noSyncUs = microsSince(t0);  // the launch has returned, nothing more
   HIP_CHECK(hipEventRecord(stop));
+  HIP_CHECK(hipDeviceSynchronize());
+  double syncUs = microsSince(t0);
   double eventUs = eventMs(start, stop) * 1000.0;
 
-  std::printf("1. one kernel, timed three ways\n");
+  std::printf("1. one launch, read by three stopwatches\n");
   std::printf("   host clock, no synchronize:   %10.1f us  (the enqueue)\n", noSyncUs);
   std::printf("   host clock, synchronize:      %10.1f us\n", syncUs);
-  std::printf("   events in the stream:         %10.1f us\n\n", eventUs);
+  std::printf("   events in the stream:         %10.1f us\n", eventUs);
+  std::printf("   host minus events:            %10.1f us\n\n", syncUs - eventUs);
 
   // 3. Run-to-run noise.
   const int runs = 100;
