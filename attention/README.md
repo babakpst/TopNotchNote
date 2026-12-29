@@ -9,5 +9,6 @@ Code for the series at https://topnotchnote.com/attention/attention, one numbere
 | `03_multi_head/` | [Multi-Head Attention: What the Heads Actually Do](https://topnotchnote.com/attention/multi_head) | Python, PyTorch, `transformers` (GPT-2 medium; CPU, CUDA or ROCm) |
 | `04_causal_mask/` | [Causal Masking: Why a Decoder Can't Look Forward](https://topnotchnote.com/attention/causal_mask) | Python, PyTorch; `transformers` for the GPT-2 medium check (CPU, CUDA or ROCm) |
 | `05_softmax_numerics/` | [Softmax Numerics: Why You Subtract the Max First](https://topnotchnote.com/attention/softmax_numerics) | Python, PyTorch; `transformers` for the GPT-2 medium check (CPU, CUDA or ROCm) |
+| `06_memory_bill/` | [Attention's Memory Bill: The Bytes Behind the Math](https://topnotchnote.com/attention/memory_bill) | Python, PyTorch (counting runs anywhere; timings need a CUDA or ROCm GPU) |
 
 Every page uses the same running example: batch 8, 16 heads, sequence 4096, head size 64.
