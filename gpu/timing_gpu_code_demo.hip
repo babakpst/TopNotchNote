@@ -1,7 +1,7 @@
 // timing_gpu_code_demo.hip
 // Companion example for: topnotchnote.com/gpu/timing_gpu_code.html
 //
-// Four experiments, each one a way GPU timing goes wrong:
+// Five experiments, each one a way GPU timing goes wrong:
 //   1. The missing synchronize: a host clock around a launch measures the
 //      enqueue. Adding a synchronize, or using events, measures the kernel.
 //   2. The cold first run: the first launch of a kernel pays one-time costs
@@ -10,6 +10,9 @@
 //      and the spread, not one number.
 //   4. The warm cache: a buffer that fits in L2, timed back to back, reads
 //      from cache. Flushing L2 between runs gives the DRAM number.
+//   5. The used-up input: a kernel that works in place changes its own input,
+//      so the second run times different data. Restore the input before every
+//      run, and flush after the restore, because the restore fills L2 again.
 // Compile:  hipcc -O2 -o main timing_gpu_code_demo.hip
 // Nvidia:   hipcc also targets Nvidia (HIP_PLATFORM=nvidia), or swap the hip
 //           prefix for cuda in the API calls and build with nvcc.
@@ -20,6 +23,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <random>
 #include <vector>
 
 #define HIP_CHECK(call)                                                   \
@@ -66,6 +70,26 @@ __global__ void copyKernel(const float4 *in, float4 *out, int n4) {
 __global__ void flushKernel(int *scratch, int n) {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) scratch[i] = i;
+}
+
+// In place and value dependent: each thread sorts its own 8 values with an
+// insertion sort, which does far less work when they are already in order.
+__global__ void sortEightKernel(uint4 *data, int nThreads) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= nThreads) return;
+  uint4 lo = data[2 * i], hi = data[2 * i + 1];
+  unsigned v[8] = {lo.x, lo.y, lo.z, lo.w, hi.x, hi.y, hi.z, hi.w};
+  for (int a = 1; a < 8; ++a) {
+    unsigned key = v[a];
+    int b = a - 1;
+    while (b >= 0 && v[b] > key) {
+      v[b + 1] = v[b];
+      --b;
+    }
+    v[b + 1] = key;
+  }
+  data[2 * i] = make_uint4(v[0], v[1], v[2], v[3]);
+  data[2 * i + 1] = make_uint4(v[4], v[5], v[6], v[7]);
 }
 
 static float eventMs(hipEvent_t start, hipEvent_t stop) {
@@ -181,6 +205,50 @@ int main() {
   std::printf("   L2 flushed each run: %6.1f us  -> %6.1f GB/s\n",
               coldBest * 1000.0f, moved / (coldBest * 1e-3) / 1e9);
 
+  // 5. An in-place kernel, with and without restoring its input. The untouched
+  // copy stays on the device, and nothing but the kernel is inside the events.
+  const int nThreads = static_cast<int>(smallBytes / (2 * sizeof(uint4)));
+  std::vector<unsigned> h_keys(smallBytes / sizeof(unsigned));
+  std::mt19937 rng(1);
+  for (unsigned &k : h_keys) k = rng();
+  uint4 *d_original = nullptr, *d_work = nullptr;
+  HIP_CHECK(hipMalloc(&d_original, smallBytes));
+  HIP_CHECK(hipMalloc(&d_work, smallBytes));
+  HIP_CHECK(hipMemcpy(d_original, h_keys.data(), smallBytes, hipMemcpyHostToDevice));
+
+  auto restore = [&] {
+    HIP_CHECK(hipMemcpyAsync(d_work, d_original, smallBytes, hipMemcpyDeviceToDevice, 0));
+  };
+  auto flush = [&] {
+    flushKernel<<<(flushN + block - 1) / block, block>>>(d_flush, flushN);
+  };
+  auto sortRow = [&](const char *name, auto prepare) {
+    restore();
+    sortEightKernel<<<(nThreads + block - 1) / block, block>>>(d_work, nThreads);  // warmup
+    HIP_CHECK(hipDeviceSynchronize());
+    std::vector<float> us(runs);
+    for (int r = 0; r < runs; ++r) {
+      prepare();  // outside the events
+      HIP_CHECK(hipEventRecord(start));
+      sortEightKernel<<<(nThreads + block - 1) / block, block>>>(d_work, nThreads);
+      HIP_CHECK(hipEventRecord(stop));
+      us[r] = eventMs(start, stop) * 1000.0f;
+    }
+    HIP_CHECK(hipGetLastError());
+    std::sort(us.begin(), us.end());
+    std::printf("   %-24s min %6.1f  median %6.1f  max %6.1f us\n", name,
+                us.front(), us[runs / 2], us.back());
+  };
+  std::printf("\n5. an in-place sort of %zu KB, %d runs, by what happens before each run\n",
+              smallBytes / 1024, runs);
+  sortRow("nothing", [] {});
+  sortRow("flush only", [&] { flush(); });
+  sortRow("restore only", [&] { restore(); });
+  sortRow("flush, then restore", [&] { flush(); restore(); });
+  sortRow("restore, then flush", [&] { restore(); flush(); });
+
+  HIP_CHECK(hipFree(d_work));
+  HIP_CHECK(hipFree(d_original));
   HIP_CHECK(hipFree(d_flush));
   HIP_CHECK(hipFree(d_out));
   HIP_CHECK(hipFree(d_in));
