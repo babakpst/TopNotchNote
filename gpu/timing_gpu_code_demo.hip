@@ -1,7 +1,7 @@
 // timing_gpu_code_demo.hip
 // Companion example for: topnotchnote.com/gpu/timing_gpu_code.html
 //
-// Five experiments, each one a way GPU timing goes wrong:
+// Six experiments, each one a way GPU timing goes wrong:
 //   1. The missing synchronize: a host clock around a launch measures the
 //      enqueue. Adding a synchronize, or using events, measures the kernel.
 //   2. The cold first run: the first launch of a kernel pays one-time costs
@@ -13,6 +13,9 @@
 //   5. The used-up input: a kernel that works in place changes its own input,
 //      so the second run times different data. Restore the input before every
 //      run, and flush after the restore, because the restore fills L2 again.
+//   6. The cost of the events: two events with nothing between them do not
+//      read zero. Short kernels timed one at a time carry that cost, so
+//      compare with the average over 1000 launches between one pair.
 // Compile:  hipcc -O2 -o main timing_gpu_code_demo.hip
 // Nvidia:   hipcc also targets Nvidia (HIP_PLATFORM=nvidia), or swap the hip
 //           prefix for cuda in the API calls and build with nvcc.
@@ -91,6 +94,9 @@ __global__ void sortEightKernel(uint4 *data, int nThreads) {
   data[2 * i] = make_uint4(v[0], v[1], v[2], v[3]);
   data[2 * i + 1] = make_uint4(v[4], v[5], v[6], v[7]);
 }
+
+// Does nothing, so its time is all launch and event cost.
+__global__ void emptyKernel() {}
 
 static float eventMs(hipEvent_t start, hipEvent_t stop) {
   float ms = 0.0f;
@@ -242,6 +248,41 @@ int main() {
   sortRow("restore only", [&] { restore(); });
   sortRow("flush, then restore", [&] { flush(); restore(); });
   sortRow("restore, then flush", [&] { restore(); flush(); });
+
+  // 6. What the events themselves add. Everything here is warm, so the only
+  // difference between the two columns is how many launches share one pair.
+  const int launches = 1000;
+  auto shortRow = [&](const char *name, auto launch) {
+    for (int k = 0; k < 50; ++k) launch();  // warmup
+    HIP_CHECK(hipDeviceSynchronize());
+    std::vector<float> us(launches);
+    for (int r = 0; r < launches; ++r) {
+      HIP_CHECK(hipEventRecord(start));
+      launch();
+      HIP_CHECK(hipEventRecord(stop));
+      us[r] = eventMs(start, stop) * 1000.0f;
+    }
+    std::vector<float> batch(5);
+    for (float &b : batch) {
+      HIP_CHECK(hipEventRecord(start));
+      for (int k = 0; k < launches; ++k) launch();
+      HIP_CHECK(hipEventRecord(stop));
+      b = eventMs(start, stop) * 1000.0f / launches;
+    }
+    HIP_CHECK(hipGetLastError());
+    std::sort(us.begin(), us.end());
+    std::sort(batch.begin(), batch.end());
+    std::printf("   %-24s %8.2f %8.2f %14.2f\n", name, us.front(),
+                us[us.size() / 2], batch[batch.size() / 2]);
+  };
+  std::printf("\n6. the cost of the events, us per launch\n");
+  std::printf("   %-24s %17s %14s\n", "", "one launch a pair", "1000 a pair");
+  std::printf("   %-24s %8s %8s %14s\n", "", "min", "median", "median");
+  shortRow("nothing", [] {});
+  shortRow("empty kernel", [] { emptyKernel<<<1, 1>>>(); });
+  shortRow("4K floats, 256 steps", [&] { busyKernel<<<16, block>>>(d_data, 4096, 256); });
+  shortRow("4K floats, 4096 steps", [&] { busyKernel<<<16, block>>>(d_data, 4096, 4096); });
+  shortRow("128 KB copy, warm", [&] { copyKernel<<<copyGrid, block>>>(d_in, d_out, n4); });
 
   HIP_CHECK(hipFree(d_work));
   HIP_CHECK(hipFree(d_original));
